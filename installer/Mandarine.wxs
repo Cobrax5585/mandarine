@@ -1,0 +1,53 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Mandarine"
+           Manufacturer="Mandarine"
+           Version="1.0.5"
+           UpgradeCode="32357D83-6E2F-4690-9DA7-8142ACB8D452"
+           Scope="perMachine"
+           InstallerVersion="500">
+    <MajorUpgrade DowngradeErrorMessage="Une version plus récente de Mandarine est déjà installée." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="MandarineIcon" SourceFile="$(var.ProjectDir)..\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="MandarineIcon" />
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Mandarine" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Mandarine" />
+    </StandardDirectory>
+
+    <Feature Id="MainApplication" Title="Mandarine" Level="1">
+      <ComponentRef Id="ApplicationExecutable" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <Component Id="ApplicationExecutable" Directory="INSTALLFOLDER" Guid="*">
+      <File Id="MandarineExe"
+            Source="$(var.ProjectDir)..\dist\Mandarine.exe"
+            KeyPath="yes">
+        <Shortcut Id="StartMenuShortcutFile"
+                  Directory="ApplicationProgramsFolder"
+                  Name="Mandarine"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Advertise="no"
+                  Icon="MandarineIcon"
+                  IconIndex="0" />
+      </File>
+    </Component>
+
+    <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="*">
+      <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+      <RegistryValue Root="HKLM"
+                     Key="Software\Mandarine"
+                     Name="Installed"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

@@ -1,0 +1,13 @@
+venv/
+build/
+dist/
+convertis/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.spec.local
+.DS_Store
+Thumbs.db
+installer/bin/
+installer/obj/

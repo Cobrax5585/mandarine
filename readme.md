@@ -1,0 +1,86 @@
+# Mandarine
+
+**Mandarine** est une application de bureau simple et polyvalente pour convertir vos fichiers sans passer par un service en ligne.
+
+Glissez-déposez vos fichiers, choisissez le format de destination et lancez la conversion. Les fichiers restent sur votre ordinateur.
+
+## Fonctionnalités
+
+- Interface locale avec glisser-déposer
+- Conversion d'images, vidéos, audio, documents, archives et fichiers 3D
+- Prise en charge des polices, sous-titres, données, vecteurs, e-mails et bases de données
+- Conversion multiple et dossier de sortie configurable
+- Barre de progression et annulation des opérations
+- Détection et installation des outils optionnels nécessaires
+
+## Formats pris en charge
+
+Mandarine prend notamment en charge :
+
+- **Images et vecteurs** : PNG, JPG, WebP, GIF, SVG, TIFF, AVIF, ICO, PDF et autres formats courants
+- **Audio et vidéo** : MP3, WAV, FLAC, AAC, MP4, MKV, AVI, MOV, WebM
+- **Documents** : PDF, DOCX, ODT, XLSX, ODS, PPTX, ODP, TXT, HTML
+- **Archives** : ZIP, 7Z, TAR, GZ, BZ2, XZ
+- **Modèles 3D** : OBJ, FBX, GLB, GLTF, STL, PLY, BLEND
+- **Encodage** : Base64 et HEX
+
+La disponibilité de certains formats dépend des outils optionnels installés sur votre système.
+
+## Téléchargements
+
+Des paquets prêts à installer sont disponibles sur le [site de Mandarine](docs/index.html) :
+
+- Windows : installateur MSI pour Windows 10 et 11 (64 bits)
+- Linux : AppImage x86_64
+- macOS : projet de DMG Intel et Apple Silicon
+
+Les conversions sont effectuées localement. Aucun fichier n'est envoyé vers un serveur.
+
+## Outils optionnels
+
+Selon les conversions demandées, Mandarine peut utiliser :
+
+- [FFmpeg](https://ffmpeg.org/) pour l'audio et la vidéo
+- [Blender](https://www.blender.org/) pour les modèles 3D
+- [LibreOffice](https://www.libreoffice.org/) pour les documents bureautiques
+- [7-Zip](https://www.7-zip.org/) pour les archives
+- [ImageMagick](https://imagemagick.org/) pour certaines images et conversions vectorielles
+- [FontForge](https://fontforge.org/) pour les polices
+- [Poppler](https://poppler.freedesktop.org/) pour l'aperçu PDF
+
+## Développement
+
+### Prérequis
+
+- Python 3
+- Tkinter
+- Pillow
+- tkinterdnd2
+
+Installez les dépendances Linux :
+
+```bash
+python -m pip install -r requirements-linux.txt
+```
+
+Installez les dépendances Windows :
+
+```bash
+python -m pip install -r requirements-windows.txt
+```
+
+### Lancer l'application
+
+```bash
+python main.py
+```
+
+## Tests
+
+```bash
+python -m unittest discover -s tests
+```
+
+## Licence
+
+Mandarine est distribué sous la licence [WTFPL 2.0](LICENSE).

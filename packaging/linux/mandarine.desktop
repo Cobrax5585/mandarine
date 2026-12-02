@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Mandarine
+Comment=Convertisseur de fichiers
+Exec=Mandarine
+Icon=mandarine
+Categories=Utility;
+Terminal=false
+StartupNotify=true
