@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-OUTPUT="${1:-$ROOT/docs/Mandarine-x86_64.AppImage}"
+OUTPUT="${1:-$ROOT/downloads/Mandarine-x86_64.AppImage}"
 APPDIR="$ROOT/build/appimage/Mandarine.AppDir"
 APPIMAGETOOL="${APPIMAGETOOL_PATH:-$ROOT/build/appimagetool-x86_64.AppImage}"
 PYTHON="${PYTHON:-python3}"

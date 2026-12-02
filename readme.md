@@ -28,11 +28,13 @@ La disponibilité de certains formats dépend des outils optionnels installés s
 
 ## Téléchargements
 
-Des paquets prêts à installer sont disponibles sur le [site de Mandarine](docs/index.html) :
+Retrouvez les informations et téléchargements sur le [site officiel de Mandarine](https://mandarine.unviper.org/).
 
 - Windows : installateur MSI pour Windows 10 et 11 (64 bits)
 - Linux : AppImage x86_64
-- macOS : projet de DMG Intel et Apple Silicon
+- macOS : scripts de construction du DMG pour Intel et Apple Silicon dans `packaging/macos/`
+
+Les paquets MSI et AppImage sont aussi conservés dans le dossier [`downloads/`](downloads/).
 
 Les conversions sont effectuées localement. Aucun fichier n'est envoyé vers un serveur.
 
