@@ -1,6 +1,7 @@
 import base64
 import bz2
 import gzip
+import json
 import lzma
 import os
 import queue
@@ -177,6 +178,51 @@ def formats_convertibles(extension_source):
     return formats
 
 
+def dossier_preferences():
+    if getattr(sys, "frozen", False):
+        executable_dir = Path(sys.executable).resolve().parent
+        if (executable_dir / "portable.txt").is_file():
+            return executable_dir / "mandarine-settings.json"
+
+    if sys.platform == "win32":
+        racine = Path(os.environ.get("APPDATA", Path.home() / "AppData/Roaming"))
+    elif sys.platform == "darwin":
+        racine = Path.home() / "Library/Application Support"
+    else:
+        racine = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    return racine / "Mandarine" / "settings.json"
+
+
+def charger_dossier_sortie(chemin, defaut):
+    try:
+        preferences = json.loads(Path(chemin).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return str(defaut)
+    except (OSError, json.JSONDecodeError) as erreur:
+        raise ValueError(f"Impossible de lire les préférences : {erreur}") from erreur
+
+    dossier = preferences.get("dossier_sortie") if isinstance(preferences, dict) else None
+    if not isinstance(dossier, str) or not dossier.strip():
+        raise ValueError("Le dossier de sortie enregistré est invalide.")
+    return dossier
+
+
+def sauvegarder_dossier_sortie(chemin, dossier):
+    chemin = Path(chemin)
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    chemin.write_text(
+        json.dumps({"dossier_sortie": dossier}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def calculer_progressions_octets(tailles):
+    progressions = [0]
+    for taille in tailles:
+        progressions.append(progressions[-1] + taille)
+    return progressions
+
+
 def trouver_programme(*noms):
     candidats = []
     for nom in noms:
@@ -184,6 +230,23 @@ def trouver_programme(*noms):
             candidats.extend(WINDOWS_TOOL_FILES.get(nom.lower(), (nom,)))
         else:
             candidats.append(nom)
+
+    dossier_execution = (
+        Path(sys.executable).resolve().parent
+        if getattr(sys, "frozen", False)
+        else Path(__file__).resolve().parent
+    )
+    for dossier_outils in (dossier_execution / "tools", dossier_execution / "tools" / "bin"):
+        for candidat in candidats:
+            noms_fichiers = (
+                WINDOWS_TOOL_FILES.get(candidat.lower(), (candidat,))
+                if sys.platform == "win32"
+                else (candidat,)
+            )
+            for nom_fichier in noms_fichiers:
+                chemin = dossier_outils / nom_fichier
+                if chemin.is_file():
+                    return str(chemin)
 
     for candidat in candidats:
         chemin = shutil.which(candidat)
@@ -373,11 +436,16 @@ def main():
     documents = Path.home() / "Documents"
     if not documents.is_dir():
         documents = Path.home()
-    dossier_sortie = tk.StringVar(
-        value=str(documents / "Mandarine" / "convertis")
-        if sys.platform == "win32"
-        else str(dossier_app / "convertis")
-    )
+    dossier_sortie_defaut = documents / "Mandarine" / "convertis"
+    try:
+        dossier_sortie_initial = charger_dossier_sortie(
+            dossier_preferences(),
+            dossier_sortie_defaut,
+        )
+    except ValueError as erreur:
+        messagebox.showwarning("Préférences", str(erreur))
+        dossier_sortie_initial = str(dossier_sortie_defaut)
+    dossier_sortie = tk.StringVar(value=dossier_sortie_initial)
     conversion_en_cours = tk.BooleanVar(value=False)
     conversion_annulee = threading.Event()
     processus_actuel = {"process": None}
@@ -421,6 +489,13 @@ def main():
                 processus.terminate()
             statut.configure(text="Arrêt de la conversion avant fermeture…")
             return
+        try:
+            sauvegarder_dossier_sortie(dossier_preferences(), dossier_sortie.get())
+        except OSError as erreur:
+            messagebox.showerror(
+                "Préférences non enregistrées",
+                f"Impossible d’enregistrer le dossier de sortie : {erreur}",
+            )
         fenetre.destroy()
 
     fenetre.protocol("WM_DELETE_WINDOW", demander_fermeture)
@@ -1337,7 +1412,9 @@ def main():
     ttk.Button(
         sortie,
         text="Parcourir",
-        command=lambda: dossier_sortie.set(filedialog.askdirectory() or dossier_sortie.get()),
+        command=lambda: dossier_sortie.set(
+            filedialog.askdirectory() or dossier_sortie.get()
+        ),
     ).grid(row=0, column=2)
 
     barre_progression = ttk.Progressbar(
@@ -1605,13 +1682,34 @@ def main():
             messagebox.showerror("Dossier invalide", str(erreur))
             return
 
+        try:
+            tailles_fichiers = [Path(source).stat().st_size for source in selection]
+        except OSError as erreur:
+            messagebox.showerror("Fichier inaccessible", str(erreur))
+            return
+        progression_octets = calculer_progressions_octets(tailles_fichiers)
+        total_octets = progression_octets[-1]
+        progression_maximum = total_octets or len(selection)
+
         conversion_annulee.clear()
         conversion_en_cours.set(True)
         bouton_convertir.configure(
             text="■  STOP",
             state="normal",
         )
-        barre_progression.configure(value=0, maximum=max(1, len(selection)))
+        barre_progression.configure(value=0, maximum=progression_maximum)
+
+        def afficher_progression(octets):
+            barre_progression.configure(value=octets)
+            statut.configure(
+                text=(
+                    "Progression par fichier (fichiers vides)"
+                    if total_octets == 0
+                    else f"{octets:,} / {total_octets:,} octets traités".replace(",", " ")
+                )
+            )
+
+        afficher_progression(0)
 
         def travail():
             reussites = 0
@@ -1750,9 +1848,8 @@ def main():
                         except OSError as nettoyage:
                             detail = f"{detail}\nImpossible de supprimer la sortie partielle : {nettoyage}"
                     erreurs.append(f"{source.name} : {detail.strip()}")
-                messages_interface.put(
-                    lambda i=index: barre_progression.configure(value=i)
-                )
+                progression = progression_octets[index] if total_octets else index
+                messages_interface.put(lambda p=progression: afficher_progression(p))
 
             def terminer():
                 a_ete_annulee = conversion_annulee.is_set()
@@ -1779,6 +1876,16 @@ def main():
                 elif reussites and not fermeture_demandee:
                     messagebox.showinfo("Terminé", f"Fichiers enregistrés dans :\n{destination}")
                 if fermeture_demandee:
+                    try:
+                        sauvegarder_dossier_sortie(
+                            dossier_preferences(),
+                            dossier_sortie.get(),
+                        )
+                    except OSError as erreur:
+                        messagebox.showerror(
+                            "Préférences non enregistrées",
+                            f"Impossible d’enregistrer le dossier de sortie : {erreur}",
+                        )
                     fenetre.destroy()
 
             messages_interface.put(terminer)

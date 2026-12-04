@@ -3,7 +3,9 @@ set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUTPUT="${1:-$ROOT/downloads/Mandarine-x86_64.AppImage}"
-APPDIR="$ROOT/build/appimage/Mandarine.AppDir"
+APPDIR="${APPIMAGE_APPDIR:-$ROOT/build/appimage-generated/Mandarine.AppDir}"
+WORKPATH="${PYINSTALLER_WORKPATH:-$ROOT/build/pyinstaller}"
+DISTPATH="${PYINSTALLER_DISTPATH:-$ROOT/dist}"
 APPIMAGETOOL="${APPIMAGETOOL_PATH:-$ROOT/build/appimagetool-x86_64.AppImage}"
 PYTHON="${PYTHON:-python3}"
 
@@ -20,11 +22,16 @@ if [[ ! -x "$APPIMAGETOOL" ]]; then
     chmod +x "$APPIMAGETOOL"
 fi
 
-"$PYTHON" -m PyInstaller --noconfirm --clean "$ROOT/Mandarine.spec"
+"$PYTHON" -m PyInstaller \
+    --noconfirm \
+    --clean \
+    --workpath "$WORKPATH" \
+    --distpath "$DISTPATH" \
+    "$ROOT/Mandarine.spec"
 
 rm -rf -- "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/512x512/apps"
-install -m 755 "$ROOT/dist/Mandarine" "$APPDIR/usr/bin/Mandarine"
+install -m 755 "$DISTPATH/Mandarine" "$APPDIR/usr/bin/Mandarine"
 install -m 755 "$ROOT/packaging/linux/AppRun" "$APPDIR/AppRun"
 install -m 644 "$ROOT/packaging/linux/mandarine.desktop" "$APPDIR/mandarine.desktop"
 install -m 644 "$ROOT/logo.png" "$APPDIR/mandarine.png"

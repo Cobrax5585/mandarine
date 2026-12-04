@@ -14,7 +14,11 @@ from main import (
     DOCUMENT_EXTS,
     creer_archive,
     creer_svg_depuis_image,
+    calculer_progressions_octets,
+    charger_dossier_sortie,
+    dossier_preferences,
     formats_convertibles,
+    sauvegarder_dossier_sortie,
     trouver_programme,
 )
 
@@ -98,6 +102,56 @@ class ConversionRulesTests(unittest.TestCase):
 
             with gzip.open(target, "rb") as archive:
                 self.assertEqual(archive.read(), b"mandarine")
+
+    def test_output_directory_is_persisted_between_sessions(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            preferences = Path(temporaire) / "config" / "settings.json"
+            dossier = Path(temporaire) / "convertis"
+
+            sauvegarder_dossier_sortie(preferences, str(dossier))
+
+            self.assertEqual(charger_dossier_sortie(preferences, "/default"), str(dossier))
+
+    def test_portable_preferences_are_saved_next_to_the_executable(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            executable = Path(temporaire) / "Mandarine.exe"
+            executable.touch()
+            (Path(temporaire) / "portable.txt").touch()
+
+            with patch("main.sys.frozen", True, create=True), patch(
+                "main.sys.executable", str(executable)
+            ):
+                self.assertEqual(
+                    dossier_preferences(),
+                    Path(temporaire) / "mandarine-settings.json",
+                )
+
+    def test_portable_tools_directory_is_searched_before_system_installations(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            executable = Path(temporaire) / "Mandarine.exe"
+            executable.touch()
+            tool = Path(temporaire) / "tools" / "ffmpeg.exe"
+            tool.parent.mkdir()
+            tool.touch()
+
+            with patch("main.sys.frozen", True, create=True), patch(
+                "main.sys.executable", str(executable)
+            ), patch("main.sys.platform", "win32"), patch(
+                "main.shutil.which", return_value=None
+            ):
+                self.assertEqual(trouver_programme("ffmpeg"), str(tool))
+
+    def test_missing_preferences_use_the_default_output_directory(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            preferences = Path(temporaire) / "settings.json"
+
+            self.assertEqual(charger_dossier_sortie(preferences, "/default"), "/default")
+
+    def test_conversion_progress_is_weighted_by_file_bytes(self):
+        self.assertEqual(
+            calculer_progressions_octets([128, 4096, 12]),
+            [0, 128, 4224, 4236],
+        )
 
 
 if __name__ == "__main__":

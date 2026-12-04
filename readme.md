@@ -10,6 +10,7 @@ Glissez-déposez vos fichiers, choisissez le format de destination et lancez la 
 - Conversion d'images, vidéos, audio, documents, archives et fichiers 3D
 - Prise en charge des polices, sous-titres, données, vecteurs, e-mails et bases de données
 - Conversion multiple et dossier de sortie configurable
+- Mémorisation du dernier dossier de sortie entre les sessions
 - Barre de progression et annulation des opérations
 - Détection et installation des outils optionnels nécessaires
 
@@ -24,17 +25,24 @@ Mandarine prend notamment en charge :
 - **Modèles 3D** : OBJ, FBX, GLB, GLTF, STL, PLY, BLEND
 - **Encodage** : Base64 et HEX
 
-La disponibilité de certains formats dépend des outils optionnels installés sur votre système.
+Mandarine reconnaît plus de 300 extensions. Les formats de sortie proposés dépendent
+du fichier sélectionné : toutes les extensions ne sont pas convertibles entre elles.
+Certaines conversions nécessitent un outil optionnel installé sur votre système.
 
 ## Téléchargements
 
 Retrouvez les informations et téléchargements sur le [site officiel de Mandarine](https://mandarine.unviper.org/).
 
 - Windows : installateur MSI pour Windows 10 et 11 (64 bits)
+- Windows portable : généré dans `dist/Mandarine-Portable.zip` par `build_windows.bat`.
+  L’application se lance sans installation ; les moteurs de conversion externes ne
+  sont pas inclus par défaut. Le dossier `tools/`, s’il est fourni à côté de
+  l’exécutable portable, est recherché avant les installations du système.
 - Linux : AppImage x86_64
 - macOS : scripts de construction du DMG pour Intel et Apple Silicon dans `packaging/macos/`
 
 Les paquets MSI et AppImage sont aussi conservés dans le dossier [`downloads/`](downloads/).
+Les sources du site et ses fichiers d’indexation sont dans [`docs/`](docs/).
 
 Les conversions sont effectuées localement. Aucun fichier n'est envoyé vers un serveur.
 

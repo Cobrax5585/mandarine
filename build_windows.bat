@@ -39,6 +39,40 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if exist "dist\Mandarine-Portable" rmdir /S /Q "dist\Mandarine-Portable"
+mkdir "dist\Mandarine-Portable"
+copy /Y "dist\Mandarine.exe" "dist\Mandarine-Portable\Mandarine.exe" >nul
+if errorlevel 1 (
+    echo Echec de preparation de la version portable.
+    exit /b 1
+)
+> "dist\Mandarine-Portable\portable.txt" echo Portable
+copy /Y "packaging\windows\README-PORTABLE.txt" "dist\Mandarine-Portable\README.txt" >nul
+if errorlevel 1 (
+    echo Echec de copie des instructions portables.
+    exit /b 1
+)
+if exist "tools\" (
+    xcopy "tools" "dist\Mandarine-Portable\tools\" /E /I /Y >nul
+    if errorlevel 1 (
+        echo Echec de copie des outils portables.
+        exit /b 1
+    )
+)
+if exist "dist\Mandarine-Portable.zip" del /Q "dist\Mandarine-Portable.zip"
+powershell -NoProfile -NonInteractive -Command "Compress-Archive -Path 'dist\Mandarine-Portable\*' -DestinationPath 'dist\Mandarine-Portable.zip' -Force"
+if errorlevel 1 (
+    echo Echec de creation de l'archive portable.
+    exit /b 1
+)
+if not exist "downloads" mkdir "downloads"
+copy /Y "dist\Mandarine-Portable.zip" "downloads\Mandarine-Portable.zip" >nul
+if errorlevel 1 (
+    echo Echec de copie de l'archive portable dans downloads.
+    exit /b 1
+)
+
 echo.
 echo EXE: dist\Mandarine.exe
 echo MSI: dist\Mandarine-Setup.msi
+echo Portable: dist\Mandarine-Portable.zip
