@@ -60,8 +60,9 @@ class WebsiteParser(HTMLParser):
 class WebsiteTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.source = SITE.read_text(encoding="utf-8")
         cls.page = WebsiteParser()
-        cls.page.feed(SITE.read_text(encoding="utf-8"))
+        cls.page.feed(cls.source)
 
     def test_static_html_lists_every_supported_extension_once(self):
         expected = {extension for extensions in FORMATS.values() for extension in extensions}
@@ -84,6 +85,14 @@ class WebsiteTests(unittest.TestCase):
         self.assertEqual(application["softwareVersion"], "1.0.5")
         self.assertEqual(application["offers"]["priceCurrency"], "EUR")
         self.assertEqual(application["offers"]["price"], "0")
+
+    def test_portable_download_points_to_the_complete_release_asset(self):
+        self.assertIn(
+            "https://github.com/Cobrax5585/mandarine/releases/latest/download/"
+            "Mandarine-Portable.zip",
+            self.source,
+        )
+        self.assertIn("Tous les moteurs de conversion sont inclus", self.source)
 
 
 if __name__ == "__main__":

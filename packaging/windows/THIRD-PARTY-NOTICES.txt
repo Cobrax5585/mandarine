@@ -1,0 +1,14 @@
+Mandarine portable bundles third-party Windows tools.
+Their upstream license and notice files are kept beside each tool.
+
+- FFmpeg 9.1 full build by Gyan: GPL build; https://github.com/GyanD/codexffmpeg
+  Corresponding FFmpeg sources: https://ffmpeg.org/download.html
+- Blender 5.3.0: GPL-3.0-or-later; https://projects.blender.org/blender/blender
+- LibreOffice 26.8.3.1: MPL-2.0/LGPL; https://git.libreoffice.org/core
+- 7-Zip 26.06: see tools/7-Zip/License.txt; https://github.com/ip7z/7zip
+- ImageMagick 7.1.2-36: Apache-2.0; https://github.com/ImageMagick/ImageMagick
+- FontForge 20251009: GPL; https://github.com/fontforge/fontforge
+- Poppler 26.09.0-0: GPL; https://gitlab.freedesktop.org/poppler/poppler
+
+These are upstream binaries. The exact notices and license terms included
+with each distribution apply to those components, not to Mandarine itself.

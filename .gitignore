@@ -1,6 +1,7 @@
 venv/
 build/
 dist/
+downloads/Mandarine-Portable.zip
 convertis/
 __pycache__/
 *.py[cod]

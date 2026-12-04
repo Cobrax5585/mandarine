@@ -35,9 +35,10 @@ Retrouvez les informations et téléchargements sur le [site officiel de Mandari
 
 - Windows : installateur MSI pour Windows 10 et 11 (64 bits)
 - Windows portable : généré dans `dist/Mandarine-Portable.zip` par `build_windows.bat`.
-  L’application se lance sans installation ; les moteurs de conversion externes ne
-  sont pas inclus par défaut. Le dossier `tools/`, s’il est fourni à côté de
-  l’exécutable portable, est recherché avant les installations du système.
+  Le paquet inclut FFmpeg, Blender, LibreOffice, 7-Zip, ImageMagick, FontForge
+  et Poppler ; ni Mandarine ni ces moteurs n'ont à être installés sur le PC cible.
+  Le ZIP complet fait environ 1,3 Go et doit être publié comme asset de release
+  GitHub, pas ajouté aux fichiers du dépôt.
 - Linux : AppImage x86_64
 - macOS : scripts de construction du DMG pour Intel et Apple Silicon dans `packaging/macos/`
 

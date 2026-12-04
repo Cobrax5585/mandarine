@@ -52,27 +52,23 @@ if errorlevel 1 (
     echo Echec de copie des instructions portables.
     exit /b 1
 )
-if exist "tools\" (
-    xcopy "tools" "dist\Mandarine-Portable\tools\" /E /I /Y >nul
-    if errorlevel 1 (
-        echo Echec de copie des outils portables.
-        exit /b 1
-    )
+python packaging\windows\prepare_portable_tools.py "dist\Mandarine-Portable\tools"
+if errorlevel 1 (
+    echo Echec de preparation des outils portables.
+    exit /b 1
 )
 if exist "dist\Mandarine-Portable.zip" del /Q "dist\Mandarine-Portable.zip"
-powershell -NoProfile -NonInteractive -Command "Compress-Archive -Path 'dist\Mandarine-Portable\*' -DestinationPath 'dist\Mandarine-Portable.zip' -Force"
+pushd "dist\Mandarine-Portable"
+"tools\7-Zip\7z.exe" a -tzip -mx=5 -y "..\Mandarine-Portable.zip" *
 if errorlevel 1 (
+    popd
     echo Echec de creation de l'archive portable.
     exit /b 1
 )
-if not exist "downloads" mkdir "downloads"
-copy /Y "dist\Mandarine-Portable.zip" "downloads\Mandarine-Portable.zip" >nul
-if errorlevel 1 (
-    echo Echec de copie de l'archive portable dans downloads.
-    exit /b 1
-)
+popd
 
 echo.
 echo EXE: dist\Mandarine.exe
 echo MSI: dist\Mandarine-Setup.msi
 echo Portable: dist\Mandarine-Portable.zip
+echo Publiez le ZIP comme asset de release GitHub ; ne l'ajoutez pas au depot Git.

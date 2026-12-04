@@ -142,8 +142,8 @@ WINDOWS_TOOL_FILES = {
     "ffmpeg": ("ffmpeg.exe",),
     "ffprobe": ("ffprobe.exe",),
     "blender": ("blender.exe",),
-    "soffice": ("soffice.exe",),
-    "libreoffice": ("soffice.exe", "libreoffice.exe"),
+    "soffice": ("soffice.com", "soffice.exe"),
+    "libreoffice": ("soffice.com", "soffice.exe", "libreoffice.exe"),
     "7z": ("7z.exe", "7zz.exe"),
     "7zz": ("7zz.exe", "7z.exe"),
     "magick": ("magick.exe",),
@@ -152,6 +152,21 @@ WINDOWS_TOOL_FILES = {
     "pdfinfo": ("pdfinfo.exe",),
     "pdftoppm": ("pdftoppm.exe",),
     "winget": ("winget.exe",),
+}
+
+PORTABLE_WINDOWS_TOOL_PATHS = {
+    "ffmpeg.exe": ("ffmpeg/bin/ffmpeg.exe",),
+    "ffprobe.exe": ("ffmpeg/bin/ffprobe.exe",),
+    "blender.exe": ("Blender Foundation/Blender */blender.exe",),
+    "soffice.com": ("LibreOffice/program/soffice.com",),
+    "soffice.exe": ("LibreOffice/program/soffice.exe",),
+    "libreoffice.exe": ("LibreOffice/program/soffice.exe",),
+    "7z.exe": ("7-Zip/7z.exe",),
+    "7zz.exe": ("7-Zip/7zz.exe", "7-Zip/7z.exe"),
+    "magick.exe": ("ImageMagick*/magick.exe",),
+    "fontforge.exe": ("FontForgeBuilds/bin/fontforge.exe",),
+    "pdfinfo.exe": ("poppler/Library/bin/pdfinfo.exe",),
+    "pdftoppm.exe": ("poppler/Library/bin/pdftoppm.exe",),
 }
 
 
@@ -248,6 +263,15 @@ def trouver_programme(*noms):
                 if chemin.is_file():
                     return str(chemin)
 
+    if sys.platform == "win32":
+        dossier_outils = dossier_execution / "tools"
+        for candidat in candidats:
+            for nom_fichier in WINDOWS_TOOL_FILES.get(candidat.lower(), (candidat,)):
+                for relatif in PORTABLE_WINDOWS_TOOL_PATHS.get(nom_fichier.lower(), ()):
+                    for chemin in dossier_outils.glob(relatif):
+                        if chemin.is_file():
+                            return str(chemin)
+
     for candidat in candidats:
         chemin = shutil.which(candidat)
         if chemin:
@@ -275,6 +299,7 @@ def trouver_programme(*noms):
         "ffmpeg.exe": ("FFmpeg/bin/ffmpeg.exe", "ffmpeg/bin/ffmpeg.exe"),
         "ffprobe.exe": ("FFmpeg/bin/ffprobe.exe", "ffmpeg/bin/ffprobe.exe"),
         "blender.exe": ("Blender Foundation/Blender*/blender.exe",),
+        "soffice.com": ("LibreOffice/program/soffice.com",),
         "soffice.exe": ("LibreOffice/program/soffice.exe",),
         "libreoffice.exe": ("LibreOffice/program/soffice.exe",),
         "7z.exe": ("7-Zip/7z.exe",),
@@ -304,6 +329,7 @@ def trouver_programme(*noms):
         "ffmpeg.exe": "Gyan.FFmpeg",
         "ffprobe.exe": "Gyan.FFmpeg",
         "blender.exe": "BlenderFoundation.Blender",
+        "soffice.com": "TheDocumentFoundation.LibreOffice",
         "soffice.exe": "TheDocumentFoundation.LibreOffice",
         "libreoffice.exe": "TheDocumentFoundation.LibreOffice",
         "7z.exe": "7zip.7zip",

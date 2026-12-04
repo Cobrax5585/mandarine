@@ -61,6 +61,35 @@ class ConversionRulesTests(unittest.TestCase):
             r"C:\LibreOffice\program\soffice.exe",
         )
 
+    def test_program_lookup_finds_bundled_windows_tools_in_their_app_folders(self):
+        outils = (
+            ("ffmpeg", "ffmpeg/bin/ffmpeg.exe"),
+            ("blender", "Blender Foundation/Blender 5.3/blender.exe"),
+            ("libreoffice", "LibreOffice/program/soffice.com"),
+            ("7z", "7-Zip/7z.exe"),
+            ("magick", "ImageMagick/magick.exe"),
+            ("fontforge", "FontForgeBuilds/bin/fontforge.exe"),
+            ("pdfinfo", "poppler/Library/bin/pdfinfo.exe"),
+        )
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+            for _, relatif in outils:
+                executable = racine / "tools" / relatif
+                executable.parent.mkdir(parents=True, exist_ok=True)
+                executable.touch()
+
+            with (
+                patch("main.__file__", str(racine / "main.py")),
+                patch("main.sys.platform", "win32"),
+                patch("main.shutil.which", return_value=None),
+            ):
+                for nom, relatif in outils:
+                    with self.subTest(nom=nom):
+                        self.assertEqual(
+                            trouver_programme(nom),
+                            str(racine / "tools" / relatif),
+                        )
+
     def test_raster_to_svg_embeds_a_valid_image(self):
         with tempfile.TemporaryDirectory() as temporaire:
             source = Path(temporaire) / "source.png"
