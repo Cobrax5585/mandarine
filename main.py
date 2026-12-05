@@ -1388,7 +1388,7 @@ def main():
         if extensions:
             extension_frame = ttk.Frame(filtres)
             extension_frame.grid(row=0, column=0, sticky="ew")
-            for colonne in range(4):
+            for colonne in range(5):
                 extension_frame.columnconfigure(colonne, weight=1, uniform="extension-filter")
 
         for index, ext in enumerate(extensions):
@@ -1405,7 +1405,7 @@ def main():
                 variable=variable,
                 command=changer_extension,
             )
-            case_extension.grid(row=index // 4, column=index % 4, sticky="w", padx=8, pady=3)
+            case_extension.grid(row=index // 5, column=index % 5, sticky="w", padx=8, pady=3)
             cases_extensions.append(case_extension)
             variables_extensions.append(variable)
 
