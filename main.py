@@ -3,9 +3,12 @@ import bz2
 import gzip
 import json
 import lzma
+import math
 import os
 import queue
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -23,41 +26,50 @@ except ImportError:
     raise SystemExit("Installez tkinterdnd2 : pip install tkinterdnd2")
 
 try:
-    from PIL import Image, ImageTk
+    from PIL import Image, ImageDraw, ImageTk
 except ImportError:
-    Image = ImageTk = None
+    Image = ImageDraw = ImageTk = None
 
 
 FORMATS = {
     "Images": (
         "png jpg jpeg webp gif bmp tiff tif ico cur avif heic heif psd "
         "tga dds svg svgz jp2 j2k jxl exr hdr rgb rgba rgbo pnm ppm pgm pbm "
-        "pam jbg pict pcx ras xpm xbm wbmp fax sun fts picon webp".split()
+        "pam jbg pict pcx ras xpm xbm wbmp fax sun fts picon webp "
+        "cr2 cr3 nef arw dng raf orf rw2 sr2 psb procreate sketch xcf "
+        "kra afphoto crw pef srw x3f rwl jfif jfi jif qoi ktx ktx2 "
+        "bpg apng dib avifs heifs wp2 flif".split()
     ),
     "Vidéos": (
         "mp4 mov mkv avi webm wmv mpeg mpg m4v 3gp flv ogv ts mts m2ts "
-        "mxf vob gif".split()
+        "mxf vob gif prores mpeg2 mpeg4 rmvb swf wtv mpegts dvr-ms "
+        "mkv3d".split()
     ),
     "Audio": (
         "mp3 wav m4a ogg opus aac flac wma aiff aif au amr ac3 alac "
-        "ape caf ra rm rmi wv".split()
+        "ape caf ra rm rmi wv mid midi prores mka dts dtsc dtshd spx "
+        "sf2 sf3 au mid rmi".split()
     ),
     "Documents": (
         "pdf doc docx dot dotx dotm docm odt ott rtf txt text md html htm "
         "xhtml xml fodt epub mobi azw azw3 fb2 djvu ps eps xps sxw"
         " odp otp ppt pptx pot potx potm pps ppsx odp fodp pptm odg otg "
         "fodg sxi xls xlsx xlsm xlsb ods ots csv tsv fods sxc numbers "
-        "dbf wks wk1".split()
+        "dbf wks wk1 pages keynote one tex prproj aup3 flp rmd typ indt "
+        "indd idml pub pubmmd keynote texi csl".split()
     ),
     "Modèles 3D": (
         "obj fbx dae stl ply gltf glb 3ds 3mf blend max c4d amf off "
         "x3d x3db wrl vrml usd usda usdc usdz abc ase bvh dxf dwg "
-        "igs iges step stp sat scad".split()
+        "igs iges step stp sat scad unitypackage uasset gcode pak vtf "
+        "b3d lwo lws pmx pmd vox nif x ma mtl mdd".split()
     ),
     "Archives": (
         "7z zip rar tar tgz tbz2 txz tlz tzst zst gz bz2 xz lz lzma "
         "lz4 lzo arj cab chm cpio deb rpm dmg iso img squashfs udf xar "
-        "hfs hfsx wim swm vhd vhdx vmdk qcow qcow2 ape ra ris".split()
+        "hfs hfsx wim swm vhd vhdx vmdk qcow qcow2 ape ra ris "
+        "apk aab msi exe pkg ace sit sea sea2 arc sqx ha lha lzh "
+        "zpaq z".split()
     ),
     "Polices": "ttf otf woff woff2 pfb pfm fon dfont".split(),
     "Code": "py js ts json yaml yml toml ini cfg conf css html xml sql".split(),
@@ -393,6 +405,111 @@ def creer_svg_depuis_image(source, cible):
     Path(cible).write_text(svg, encoding="utf-8")
 
 
+def noms_membres_archive(lignes):
+    return [ligne.split(maxsplit=5)[-1] for ligne in lignes if ligne.strip()]
+
+
+def creer_apercu_stl(chemin):
+    if not Image or not ImageDraw:
+        return None
+
+    chemin = Path(chemin)
+    try:
+        if chemin.stat().st_size > 32 * 1024 * 1024:
+            return None
+        donnees = chemin.read_bytes()
+    except OSError:
+        return None
+
+    triangles = []
+    if len(donnees) >= 84:
+        nombre = struct.unpack_from("<I", donnees, 80)[0]
+        if nombre and 84 + nombre * 50 == len(donnees):
+            nombre = min(nombre, 100_000)
+            for index in range(nombre):
+                valeurs = struct.unpack_from("<12fH", donnees, 84 + index * 50)
+                triangle = (valeurs[3:6], valeurs[6:9], valeurs[9:12])
+                if all(math.isfinite(valeur) for point in triangle for valeur in point):
+                    triangles.append(triangle)
+
+    if not triangles:
+        texte = donnees.decode("utf-8", errors="replace")
+        sommets = []
+        for ligne in texte.splitlines():
+            correspondance = re.match(r"\s*vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)", ligne, re.IGNORECASE)
+            if correspondance:
+                try:
+                    sommet = tuple(float(valeur) for valeur in correspondance.groups())
+                except ValueError:
+                    continue
+                if all(math.isfinite(valeur) for valeur in sommet):
+                    sommets.append(sommet)
+                    if len(sommets) >= 300_000:
+                        break
+        triangles = [
+            tuple(sommets[index:index + 3])
+            for index in range(0, len(sommets) - 2, 3)
+        ]
+
+    if not triangles:
+        return None
+
+    points = [point for triangle in triangles for point in triangle]
+    projetes = [
+        ((x - y) * 0.8660254, (x + y) * 0.5 - z * 0.8660254)
+        for x, y, z in points
+    ]
+    minimum_x = min(point[0] for point in projetes)
+    maximum_x = max(point[0] for point in projetes)
+    minimum_y = min(point[1] for point in projetes)
+    maximum_y = max(point[1] for point in projetes)
+    largeur = maximum_x - minimum_x
+    hauteur = maximum_y - minimum_y
+    if largeur <= 0 or hauteur <= 0:
+        return None
+
+    cote = 690
+    marge = 55
+    echelle = min((cote - 2 * marge) / largeur, (cote - 2 * marge) / hauteur)
+    image = Image.new("RGBA", (cote, cote), "#FFFDF9")
+    dessin = ImageDraw.Draw(image)
+    centre_x = cote / 2
+    centre_y = cote / 2
+
+    def projeter(point):
+        x, y = (point[0] - point[1]) * 0.8660254, (point[0] + point[1]) * 0.5 - point[2] * 0.8660254
+        return (
+            centre_x + (x - (minimum_x + maximum_x) / 2) * echelle,
+            centre_y + (y - (minimum_y + maximum_y) / 2) * echelle,
+        )
+
+    faces = []
+    for triangle in triangles:
+        a, b, c = triangle
+        u = tuple(b[index] - a[index] for index in range(3))
+        v = tuple(c[index] - a[index] for index in range(3))
+        normale = (
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        )
+        longueur = math.sqrt(sum(valeur * valeur for valeur in normale))
+        if longueur == 0:
+            continue
+        lumiere = abs((normale[0] * 0.35 + normale[1] * -0.45 + normale[2] * 0.82) / longueur)
+        intensite = 0.58 + 0.42 * lumiere
+        couleur = (int(225 * intensite), int(111 * intensite), int(24 * intensite), 255)
+        faces.append((sum(point[2] for point in triangle) / 3, triangle, couleur))
+
+    for _profondeur, triangle, couleur in sorted(faces, key=lambda face: face[0]):
+        dessin.polygon([projeter(point) for point in triangle], fill=couleur, outline="#8C430B")
+
+    image = image.resize((230, 230), Image.Resampling.LANCZOS)
+    sortie = BytesIO()
+    image.save(sortie, format="PNG")
+    return sortie.getvalue()
+
+
 def creer_archive(source, cible, fmt, executer_processus, programme_7z=None):
     source = Path(source)
     cible = Path(cible)
@@ -434,6 +551,121 @@ CREAM = "#FFF8F1"
 INK = "#33251C"
 MUTED = "#806F63"
 LINE = "#E7D9CC"
+
+
+class BarreDefilement(tk.Canvas):
+    def __init__(self, master, command):
+        super().__init__(
+            master,
+            width=14,
+            bg=CREAM,
+            highlightthickness=0,
+            bd=0,
+            takefocus=True,
+        )
+        self.command = command
+        self.first = 0.0
+        self.last = 1.0
+        self._decalage_glissement = None
+        self.bind("<Configure>", lambda _event: self._dessiner())
+        self.bind("<Button-1>", self._cliquer)
+        self.bind("<B1-Motion>", self._glisser)
+        self.bind("<MouseWheel>", self._molette)
+        self.bind("<Button-4>", lambda _event: self._defiler(-3))
+        self.bind("<Button-5>", lambda _event: self._defiler(3))
+        self.bind("<Up>", lambda _event: self._defiler(-1))
+        self.bind("<Down>", lambda _event: self._defiler(1))
+        self.bind("<Prior>", lambda _event: self._defiler(-1, "pages"))
+        self.bind("<Next>", lambda _event: self._defiler(1, "pages"))
+        self.bind("<Home>", lambda _event: self._aller(0))
+        self.bind("<End>", lambda _event: self._aller(1))
+
+    def set(self, first, last):
+        self.first = float(first)
+        self.last = float(last)
+        self._dessiner()
+
+    def _geometrie_pouce(self):
+        hauteur = self.winfo_height()
+        debut_piste = min(7, hauteur / 2)
+        fin_piste = max(debut_piste, hauteur - debut_piste)
+        hauteur_piste = fin_piste - debut_piste
+        fraction_visible = max(0.0, min(1.0, self.last - self.first))
+        hauteur_pouce = min(
+            hauteur_piste,
+            max(30, hauteur_piste * fraction_visible),
+        )
+        deplacement = hauteur_piste - hauteur_pouce
+        part_defilee = max(0.0, 1.0 - fraction_visible)
+        position = debut_piste
+        if deplacement and part_defilee:
+            position += min(1.0, max(0.0, self.first / part_defilee)) * deplacement
+        return (
+            debut_piste,
+            fin_piste,
+            position,
+            position + hauteur_pouce,
+            deplacement,
+            part_defilee,
+        )
+
+    def _dessiner(self):
+        self.delete("all")
+        debut, fin, haut, bas, _deplacement, _part_defilee = self._geometrie_pouce()
+        if self.last - self.first >= 1.0:
+            return
+        x = self.winfo_width() / 2
+        self.create_line(
+            x, debut, x, fin,
+            fill="#F2E4D7",
+            width=12,
+            capstyle=tk.ROUND,
+        )
+        self.create_line(
+            x, haut + 4, x, bas - 4,
+            fill=ORANGE,
+            width=8,
+            capstyle=tk.ROUND,
+            tags="thumb",
+        )
+
+    def _cliquer(self, event):
+        self.focus_set()
+        _debut, _fin, haut, bas, deplacement, part_defilee = self._geometrie_pouce()
+        if part_defilee <= 0 or deplacement <= 0:
+            return "break"
+        if haut <= event.y <= bas:
+            self._decalage_glissement = event.y - haut
+        else:
+            self._decalage_glissement = None
+            self._defiler(-1 if event.y < haut else 1, "pages")
+        return "break"
+
+    def _glisser(self, event):
+        if self._decalage_glissement is None:
+            return "break"
+        debut, _fin, _haut, _bas, deplacement, part_defilee = self._geometrie_pouce()
+        if deplacement > 0:
+            position = min(
+                1.0,
+                max(0.0, (event.y - self._decalage_glissement - debut) / deplacement),
+            )
+            self._aller(position * part_defilee)
+        return "break"
+
+    def _molette(self, event):
+        if event.delta:
+            nombre = -int(event.delta / 120)
+            self._defiler(nombre or (-1 if event.delta > 0 else 1))
+        return "break"
+
+    def _defiler(self, nombre, unite="units"):
+        self.command("scroll", nombre, unite)
+        return "break"
+
+    def _aller(self, fraction):
+        self.command("moveto", fraction)
+        return "break"
 
 
 class ConversionStopped(RuntimeError):
@@ -480,6 +712,7 @@ def main():
     affichage_en_cours = tk.BooleanVar(value=False)
     boutons_fichiers = []
     cases_extensions = []
+    variables_extensions = []
     fermeture_demandee = False
     messages_interface = queue.Queue()
     generation_apercu = 0
@@ -728,7 +961,7 @@ def main():
     panneau.add(gauche, weight=4)
     panneau.add(droite, weight=1)
     gauche.columnconfigure(0, weight=1)
-    gauche.rowconfigure(1, weight=1)
+    gauche.rowconfigure(2, weight=1)
     droite.columnconfigure(0, weight=1)
     droite.rowconfigure(1, weight=1)
 
@@ -738,13 +971,56 @@ def main():
         font=("Segoe UI", 11, "bold"),
     ).grid(row=0, column=0, sticky="w", pady=(0, 5))
 
+    filtres_conteneur = ttk.Frame(gauche, height=1)
+    filtres_conteneur.grid(row=1, column=0, sticky="ew")
+    filtres_conteneur.grid_propagate(False)
+    filtres_conteneur.columnconfigure(0, weight=1)
+    filtres_conteneur.rowconfigure(0, weight=1)
+    filtres_canvas = tk.Canvas(
+        filtres_conteneur,
+        height=1,
+        highlightthickness=0,
+        bg=CREAM,
+    )
+    barre_filtres = BarreDefilement(
+        filtres_conteneur,
+        command=filtres_canvas.yview,
+    )
+    filtres = ttk.Frame(filtres_canvas)
+    filtres.columnconfigure(0, weight=1)
+    fenetre_filtres = filtres_canvas.create_window(
+        (0, 0), window=filtres, anchor="nw"
+    )
+    hauteur_filtres = {"value": None}
+
+    def ajuster_filtres(_event=None):
+        zone = filtres_canvas.bbox("all")
+        if not zone:
+            return
+        filtres_canvas.configure(scrollregion=zone)
+        hauteur = min(84, max(1, zone[3] - zone[1]))
+        if hauteur != hauteur_filtres["value"]:
+            filtres_canvas.configure(height=hauteur)
+            filtres_conteneur.configure(height=hauteur)
+            hauteur_filtres["value"] = hauteur
+
+    filtres.bind("<Configure>", ajuster_filtres)
+    filtres_canvas.bind(
+        "<Configure>",
+        lambda event: filtres_canvas.itemconfigure(fenetre_filtres, width=event.width),
+    )
+    filtres_canvas.configure(yscrollcommand=barre_filtres.set)
+    filtres_canvas.grid(row=0, column=0, sticky="ew")
+    barre_filtres.grid(row=0, column=1, sticky="ns")
+    filtres_conteneur.grid_remove()
+
     liste_conteneur = ttk.Frame(gauche)
-    liste_conteneur.grid(row=1, column=0, sticky="nsew")
+    liste_conteneur.grid(row=2, column=0, sticky="nsew")
     liste_conteneur.columnconfigure(0, weight=1)
     liste_conteneur.rowconfigure(0, weight=1)
 
     canvas = tk.Canvas(liste_conteneur, highlightthickness=0, bg=CREAM)
-    barre = ttk.Scrollbar(liste_conteneur, orient="vertical", command=canvas.yview)
+    barre = BarreDefilement(liste_conteneur, command=canvas.yview)
     liste = ttk.Frame(canvas)
     fenetre_liste = canvas.create_window((0, 0), window=liste, anchor="nw")
 
@@ -754,14 +1030,37 @@ def main():
     canvas.grid(row=0, column=0, sticky="nsew")
     barre.grid(row=0, column=1, sticky="ns")
 
+    def defilement_pour(widget):
+        while widget is not None:
+            if widget == filtres_conteneur:
+                return filtres_canvas
+            if widget == liste_conteneur:
+                return canvas
+            widget = getattr(widget, "master", None)
+        return None
+
     def defiler(event):
+        cible = defilement_pour(event.widget)
+        if cible is None:
+            return
         if event.delta:
-            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            nombre = -int(event.delta / 120)
+            cible.yview_scroll(
+                nombre or (-1 if event.delta > 0 else 1),
+                "units",
+            )
         return "break"
 
-    canvas.bind("<MouseWheel>", defiler)
-    canvas.bind("<Button-4>", lambda _e: canvas.yview_scroll(-3, "units"))
-    canvas.bind("<Button-5>", lambda _e: canvas.yview_scroll(3, "units"))
+    def defiler_linux(event, nombre):
+        cible = defilement_pour(event.widget)
+        if cible is None:
+            return
+        cible.yview_scroll(nombre, "units")
+        return "break"
+
+    fenetre.bind_all("<MouseWheel>", defiler, add="+")
+    fenetre.bind_all("<Button-4>", lambda event: defiler_linux(event, -3), add="+")
+    fenetre.bind_all("<Button-5>", lambda event: defiler_linux(event, 3), add="+")
 
     ttk.Label(droite, text="Aperçu", font=("Segoe UI", 11, "bold")).grid(
         row=0, column=0, sticky="w"
@@ -902,6 +1201,10 @@ def main():
                 elif not Image or not ImageTk:
                     texte = "PDF\nAperçu nécessite Pillow"
 
+            elif ext == "stl":
+                texte = "Modèle 3D STL\nAperçu géométrique indisponible"
+                image_data = creer_apercu_stl(chemin_path)
+
             elif ext in ARCHIVE_EXTS:
                 texte = f"Archive .{ext}\nContenu indisponible"
                 programme = trouver_programme("7z")
@@ -914,10 +1217,11 @@ def main():
                             timeout=12,
                             check=True,
                         )
-                        lignes = [
-                            ligne for ligne in resultat.stdout.splitlines() if ligne.strip()
-                        ]
-                        texte = "Archive ." + ext + "\n\n" + "\n".join(lignes[:18])
+                        noms = noms_membres_archive(resultat.stdout.splitlines())
+                        texte = (
+                            f"Archive .{ext}\n{len(noms)} fichier(s)\n\n"
+                            + "\n".join(noms[:18])
+                        )
                         police = ("DejaVu Sans Mono", 8)
                     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
                         pass
@@ -950,7 +1254,7 @@ def main():
         details.configure(text=texte)
 
         ext = chemin_path.suffix.lower().lstrip(".")
-        if ext in IMAGE_EXTS | VIDEO_EXTS | AUDIO_EXTS | ARCHIVE_EXTS | {"pdf"}:
+        if ext in IMAGE_EXTS | VIDEO_EXTS | AUDIO_EXTS | ARCHIVE_EXTS | {"pdf", "stl"}:
             apercu.configure(text="Chargement de l’aperçu…")
             charger_apercu_lourd(chemin_path, ext, generation)
             return
@@ -976,7 +1280,7 @@ def main():
         elif ext in MODEL_3D_EXTS:
             apercu.configure(
                 text=f"Modèle 3D .{ext}\n\nNom : {chemin_path.name}\n"
-                     "Aperçu géométrique disponible via Blender",
+                     "Aperçu géométrique indisponible pour ce format.",
                 font=("Segoe UI", 9),
                 justify="left",
             )
@@ -999,7 +1303,7 @@ def main():
                 return None
         return None
 
-    def creer_ligne_fichier(chemin, extension_frame):
+    def creer_ligne_fichier(chemin):
         variable = tk.BooleanVar(value=True)
         cases[chemin] = variable
         ligne = tk.Frame(liste, bg="#FFFDF9", highlightthickness=1, highlightbackground=LINE)
@@ -1053,7 +1357,7 @@ def main():
         def selectionner(_event=None, chemin=chemin, ligne=ligne):
             afficher_apercu(chemin)
             for autre_ligne in liste.winfo_children():
-                if isinstance(autre_ligne, tk.Frame) and autre_ligne is not extension_frame:
+                if isinstance(autre_ligne, tk.Frame):
                     autre_ligne.configure(highlightbackground=LINE)
             ligne.configure(highlightbackground=ORANGE)
 
@@ -1066,13 +1370,24 @@ def main():
         generation = generation_affichage
         for widget in liste.winfo_children():
             widget.destroy()
+        for widget in filtres.winfo_children():
+            widget.destroy()
         cases.clear()
         cases_extensions.clear()
+        variables_extensions.clear()
         apercus.clear()
+        filtres_canvas.yview_moveto(0)
+        canvas.yview_moveto(0)
 
         extensions = sorted({extension(f) for f in fichiers})
-        extension_frame = ttk.Frame(liste)
-        extension_frame.pack(fill="x", padx=4, pady=4)
+        if extensions:
+            filtres_conteneur.grid()
+        else:
+            filtres_conteneur.grid_remove()
+
+        if extensions:
+            extension_frame = ttk.Frame(filtres)
+            extension_frame.grid(row=0, column=0, sticky="ew")
 
         for index, ext in enumerate(extensions):
             variable = tk.BooleanVar(value=True)
@@ -1090,8 +1405,16 @@ def main():
             )
             case_extension.grid(row=index // 4, column=index % 4, sticky="w", padx=8, pady=3)
             cases_extensions.append(case_extension)
+            variables_extensions.append(variable)
 
-        ttk.Separator(liste, orient="horizontal").pack(fill="x", padx=4, pady=4)
+        if extensions:
+            ttk.Separator(filtres, orient="horizontal").grid(
+                row=1,
+                column=0,
+                sticky="ew",
+                padx=4,
+                pady=4,
+            )
         compteur.configure(text=f"{len(fichiers)} fichier(s)")
         affichage_en_cours.set(bool(fichiers))
         for bouton in boutons_fichiers:
@@ -1105,7 +1428,7 @@ def main():
                 return
             fin = min(debut + 40, len(fichiers))
             for chemin in fichiers[debut:fin]:
-                creer_ligne_fichier(chemin, extension_frame)
+                creer_ligne_fichier(chemin)
             if fin < len(fichiers):
                 fenetre.after(1, lambda suite=fin: afficher_lot(suite))
             else:
@@ -1204,7 +1527,7 @@ def main():
     )
 
     compteur = ttk.Label(gauche, text="Aucun fichier ajouté", style="Muted.TLabel")
-    compteur.grid(row=2, column=0, sticky="w", pady=5)
+    compteur.grid(row=3, column=0, sticky="w", pady=5)
 
     def retirer_fichiers_selectionnes():
         nonlocal generation_apercu
@@ -1223,11 +1546,15 @@ def main():
     def tout_cocher():
         for case in cases.values():
             case.set(True)
+        for variable in variables_extensions:
+            variable.set(True)
         statut.configure(text=f"{len(cases)} fichier(s) sélectionné(s)")
 
     def tout_decocher():
         for case in cases.values():
             case.set(False)
+        for variable in variables_extensions:
+            variable.set(False)
         statut.configure(text="Aucun fichier sélectionné")
 
     def extraire_archives():

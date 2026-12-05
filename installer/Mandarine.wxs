@@ -2,7 +2,7 @@
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Mandarine"
            Manufacturer="Mandarine"
-           Version="1.0.5"
+           Version="1.0.6"
            UpgradeCode="32357D83-6E2F-4690-9DA7-8142ACB8D452"
            Scope="perMachine"
            InstallerVersion="500">

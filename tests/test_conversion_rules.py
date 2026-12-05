@@ -1,5 +1,6 @@
 import base64
 import gzip
+import struct
 import tarfile
 import tempfile
 import unittest
@@ -12,12 +13,15 @@ from PIL import Image
 
 from main import (
     DOCUMENT_EXTS,
+    FORMATS,
     creer_archive,
     creer_svg_depuis_image,
     calculer_progressions_octets,
     charger_dossier_sortie,
+    creer_apercu_stl,
     dossier_preferences,
     formats_convertibles,
+    noms_membres_archive,
     sauvegarder_dossier_sortie,
     trouver_programme,
 )
@@ -29,6 +33,65 @@ class ConversionRulesTests(unittest.TestCase):
 
     def test_supported_image_targets_include_svg(self):
         self.assertIn("svg", formats_convertibles("png"))
+
+    def test_specialized_formats_are_recognized_without_false_output_promises(self):
+        recognized = {extension for extensions in FORMATS.values() for extension in extensions}
+        for extension in (
+            "cr3", "psb", "prores", "mid", "pages", "one", "tex",
+            "apk", "msi", "pkg", "ace", "unitypackage", "gcode",
+        ):
+            self.assertIn(extension, recognized)
+
+    def test_archive_preview_shows_member_names_without_size_columns(self):
+        names = noms_membres_archive(
+            [
+                "2026-12-05 12:23:30 ..... 70 58 assets/fichier de test.txt",
+                "2026-12-05 12:23:31 ..... 142 130 image.webp",
+            ]
+        )
+
+        self.assertEqual(names, ["assets/fichier de test.txt", "image.webp"])
+
+    def test_ascii_stl_preview_renders_a_thumbnail(self):
+        stl = """solid triangle
+facet normal 0 0 1
+outer loop
+vertex 0 0 0
+vertex 1 0 0
+vertex 0 1 0
+endloop
+endfacet
+endsolid triangle
+"""
+        with tempfile.TemporaryDirectory() as temporaire:
+            source = Path(temporaire) / "modele.stl"
+            source.write_text(stl, encoding="utf-8")
+
+            apercu = creer_apercu_stl(source)
+
+            self.assertIsNotNone(apercu)
+            with Image.open(BytesIO(apercu)) as image:
+                self.assertEqual(image.size, (230, 230))
+                self.assertGreater(len(image.getcolors(maxcolors=230 * 230)), 1)
+
+    def test_binary_stl_preview_renders_a_thumbnail(self):
+        triangle = struct.pack(
+            "<12fH",
+            0, 0, 1,
+            0, 0, 0,
+            1, 0, 0,
+            0, 1, 0,
+            0,
+        )
+        with tempfile.TemporaryDirectory() as temporaire:
+            source = Path(temporaire) / "modele.stl"
+            source.write_bytes(b"Binary STL".ljust(80, b"\0") + struct.pack("<I", 1) + triangle)
+
+            apercu = creer_apercu_stl(source)
+
+            self.assertIsNotNone(apercu)
+            with Image.open(BytesIO(apercu)) as image:
+                self.assertEqual(image.size, (230, 230))
 
     def test_document_extensions_are_not_concatenated(self):
         self.assertIn("sxw", DOCUMENT_EXTS)

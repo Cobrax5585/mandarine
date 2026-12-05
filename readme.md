@@ -25,7 +25,7 @@ Mandarine prend notamment en charge :
 - **Modèles 3D** : OBJ, FBX, GLB, GLTF, STL, PLY, BLEND
 - **Encodage** : Base64 et HEX
 
-Mandarine reconnaît plus de 300 extensions. Les formats de sortie proposés dépendent
+Mandarine reconnaît plus de 400 extensions. Les formats de sortie proposés dépendent
 du fichier sélectionné : toutes les extensions ne sont pas convertibles entre elles.
 Certaines conversions nécessitent un outil optionnel installé sur votre système.
 

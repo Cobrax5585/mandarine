@@ -62,8 +62,12 @@ pushd "dist\Mandarine-Portable"
 "tools\7-Zip\7z.exe" a -tzip -mx=5 -y "..\Mandarine-Portable.zip" *
 if errorlevel 1 (
     popd
-    echo Echec de creation de l'archive portable.
-    exit /b 1
+    echo 7-Zip indisponible ; utilisation de Compress-Archive...
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path 'dist\Mandarine-Portable\*' -DestinationPath 'dist\Mandarine-Portable.zip' -Force"
+    if errorlevel 1 (
+        echo Echec de creation de l'archive portable.
+        exit /b 1
+    )
 )
 popd
 
