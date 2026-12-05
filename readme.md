@@ -10,8 +10,10 @@ Glissez-déposez vos fichiers, choisissez le format de destination et lancez la 
 - Conversion d'images, vidéos, audio, documents, archives et fichiers 3D
 - Prise en charge des polices, sous-titres, données, vecteurs, e-mails et bases de données
 - Conversion multiple et dossier de sortie configurable
+- Affichage paginé des listes de fichiers volumineuses
 - Mémorisation du dernier dossier de sortie entre les sessions
 - Barre de progression et annulation des opérations
+- Aperçus spécialisés pour les fichiers RAW CR3, ProRes, Pages, STEP, MIDI, APK, G-code et AUP3
 - Détection et installation des outils optionnels nécessaires
 
 ## Formats pris en charge

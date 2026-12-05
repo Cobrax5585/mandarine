@@ -1,9 +1,11 @@
 import base64
 import gzip
+import sqlite3
 import struct
 import tarfile
 import tempfile
 import unittest
+import zipfile
 import xml.etree.ElementTree as ET
 from io import BytesIO
 from pathlib import Path
@@ -15,6 +17,12 @@ from main import (
     DOCUMENT_EXTS,
     FORMATS,
     creer_archive,
+    apercu_aup3,
+    apercu_step,
+    creer_apercu_cr3,
+    creer_apercu_gcode,
+    creer_apercu_midi,
+    creer_apercu_paquet,
     creer_svg_depuis_image,
     calculer_progressions_octets,
     charger_dossier_sortie,
@@ -92,6 +100,113 @@ endsolid triangle
             self.assertIsNotNone(apercu)
             with Image.open(BytesIO(apercu)) as image:
                 self.assertEqual(image.size, (230, 230))
+
+    def test_cr3_preview_uses_an_embedded_decodable_image(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            source = Path(temporaire) / "photo.cr3"
+            Image.new("RGB", (32, 24), "orange").save(source, format="PNG")
+
+            texte, apercu = creer_apercu_cr3(source)
+
+            self.assertIn("CR3", texte)
+            self.assertIsNotNone(apercu)
+            with Image.open(BytesIO(apercu)) as image:
+                self.assertEqual(image.size, (32, 24))
+
+    def test_pages_and_apk_previews_list_contents_and_use_embedded_images(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            miniature = BytesIO()
+            Image.new("RGB", (32, 24), "orange").save(miniature, format="JPEG")
+
+            pages = Path(temporaire) / "document.pages"
+            with zipfile.ZipFile(pages, "w") as archive:
+                archive.writestr("Index/Document.iwa", b"document")
+                archive.writestr("QuickLook/Thumbnail.jpg", miniature.getvalue())
+
+            apk = Path(temporaire) / "application.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("AndroidManifest.xml", b"manifest")
+                archive.writestr("res/mipmap-hdpi/ic_launcher.png", miniature.getvalue())
+
+            for chemin, extension, attendu in (
+                (pages, "pages", "Index/Document.iwa"),
+                (apk, "apk", "AndroidManifest.xml"),
+            ):
+                with self.subTest(extension=extension):
+                    texte, apercu = creer_apercu_paquet(chemin, extension)
+                    self.assertIn(attendu, texte)
+                    self.assertIsNotNone(apercu)
+
+    def test_step_preview_summarizes_schema_and_geometry(self):
+        step = """ISO-10303-21;
+HEADER;
+FILE_NAME('prototype.step','2026',('Mandarine'),(''),'','','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));
+ENDSEC;
+DATA;
+#1=MANIFOLD_SOLID_BREP('Body',#2);
+#2=ADVANCED_FACE('Face',(#3),#4,.T.);
+ENDSEC;
+END-ISO-10303-21;
+"""
+        with tempfile.TemporaryDirectory() as temporaire:
+            source = Path(temporaire) / "prototype.step"
+            source.write_text(step, encoding="utf-8")
+
+            texte = apercu_step(source)
+
+            self.assertIn("AUTOMOTIVE_DESIGN", texte)
+            self.assertIn("MANIFOLD_SOLID_BREP : 1", texte)
+            self.assertIn("ADVANCED_FACE : 1", texte)
+            self.assertIn("Aperçu géométrique non disponible", texte)
+
+    def test_gcode_preview_renders_the_xy_toolpath(self):
+        gcode = (
+            "G90\nG1 X0 Y0 Z0.2 E1\nG1 X10 Y0 E2\n"
+            "G1 X10 Y10 E3\nG91\nG1 X1 Y1 Z0.2 E4\n"
+        )
+        with tempfile.TemporaryDirectory() as temporaire:
+            source = Path(temporaire) / "piece.gcode"
+            source.write_text(gcode, encoding="utf-8")
+
+            texte, apercu = creer_apercu_gcode(source)
+
+            self.assertIn("Déplacements G0/G1 XY : 4", texte)
+            self.assertIn("Coordonnées Z distinctes : 2", texte)
+            self.assertIsNotNone(apercu)
+            with Image.open(BytesIO(apercu)) as image:
+                self.assertEqual(image.size, (230, 230))
+
+    def test_midi_preview_summarizes_notes_and_renders_a_piano_roll(self):
+        evenements = b"\x00\x90\x3c\x64\x60\x80\x3c\x00\x00\xff\x2f\x00"
+        fichier = (
+            b"MThd" + struct.pack(">IHHH", 6, 0, 1, 96)
+            + b"MTrk" + struct.pack(">I", len(evenements)) + evenements
+        )
+        with tempfile.TemporaryDirectory() as temporaire:
+            source = Path(temporaire) / "melodie.mid"
+            source.write_bytes(fichier)
+
+            texte, apercu = creer_apercu_midi(source)
+
+            self.assertIn("Notes : 1", texte)
+            self.assertIn("96 ticks/noire", texte)
+            self.assertIsNotNone(apercu)
+            with Image.open(BytesIO(apercu)) as image:
+                self.assertEqual(image.size, (460, 260))
+
+    def test_aup3_preview_lists_audacity_project_tables_read_only(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            source = Path(temporaire) / "session.aup3"
+            with sqlite3.connect(source) as base:
+                base.execute("CREATE TABLE sampleblocks (id INTEGER)")
+                base.execute("CREATE TABLE autosave (id INTEGER)")
+
+            texte = apercu_aup3(source)
+
+            self.assertIn("Base SQLite valide", texte)
+            self.assertIn("autosave", texte)
+            self.assertIn("sampleblocks", texte)
 
     def test_document_extensions_are_not_concatenated(self):
         self.assertIn("sxw", DOCUMENT_EXTS)

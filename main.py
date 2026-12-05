@@ -8,6 +8,7 @@ import os
 import queue
 import re
 import shutil
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -409,6 +410,354 @@ def noms_membres_archive(lignes):
     return [ligne.split(maxsplit=5)[-1] for ligne in lignes if ligne.strip()]
 
 
+def creer_apercu_cr3(chemin):
+    if Image:
+        try:
+            with Image.open(chemin) as image:
+                image.thumbnail((230, 230))
+                sortie = BytesIO()
+                image.convert("RGBA").save(sortie, format="PNG")
+            return "Photo RAW Canon CR3", sortie.getvalue()
+        except (OSError, ValueError, Image.DecompressionBombError):
+            pass
+
+    programme = trouver_programme("magick", "convert")
+    if programme and Image:
+        try:
+            resultat = subprocess.run(
+                [
+                    programme, f"{chemin}[0]", "-thumbnail", "230x230", "png:-",
+                ],
+                capture_output=True,
+                timeout=20,
+                check=True,
+            )
+            with Image.open(BytesIO(resultat.stdout)) as image:
+                image.thumbnail((230, 230))
+                sortie = BytesIO()
+                image.convert("RGBA").save(sortie, format="PNG")
+            return "Photo RAW Canon CR3", sortie.getvalue()
+        except (
+            OSError, ValueError, Image.DecompressionBombError,
+            subprocess.CalledProcessError, subprocess.TimeoutExpired,
+        ):
+            pass
+    return "Photo RAW Canon CR3\nAperçu RAW indisponible (ImageMagick/libraw requis).", None
+
+
+def creer_apercu_paquet(chemin, ext):
+    nom_format = "Document Apple Pages" if ext == "pages" else "Paquet Android APK"
+    texte = f"{nom_format}\nAperçu du contenu indisponible"
+    image_data = None
+    try:
+        if Path(chemin).stat().st_size > 256 * 1024 * 1024:
+            return f"{nom_format}\nFichier volumineux · aperçu limité", None
+        with zipfile.ZipFile(chemin) as archive:
+            membres = [membre for membre in archive.infolist() if not membre.is_dir()]
+            lignes = [membre.filename for membre in membres[:14]]
+            texte = (
+                f"{nom_format}\n{len(membres)} élément(s)\n\n"
+                + "\n".join(lignes)
+            )
+            if ext == "pages":
+                candidats = [
+                    membre for membre in membres
+                    if Path(membre.filename).name.lower() in {
+                        "preview.jpg", "preview.jpeg", "thumbnail.jpg", "thumbnail.jpeg",
+                    }
+                ]
+            else:
+                candidats = [
+                    membre for membre in membres
+                    if membre.filename.lower().startswith("res/")
+                    and Path(membre.filename).suffix.lower() in {".png", ".webp", ".jpg", ".jpeg"}
+                    and any(
+                        mot in Path(membre.filename).name.lower()
+                        for mot in ("ic_launcher", "launcher", "icon")
+                    )
+                ]
+            if Image and candidats:
+                try:
+                    membre = min(candidats, key=lambda element: element.file_size)
+                    if membre.file_size <= 10 * 1024 * 1024:
+                        with archive.open(membre) as fichier, Image.open(fichier) as image:
+                            image.thumbnail((230, 230))
+                            sortie = BytesIO()
+                            image.convert("RGBA").save(sortie, format="PNG")
+                            image_data = sortie.getvalue()
+                except (OSError, ValueError, Image.DecompressionBombError):
+                    image_data = None
+    except (OSError, zipfile.BadZipFile, RuntimeError):
+        pass
+    return texte, image_data
+
+
+def apercu_step(chemin):
+    chemin = Path(chemin)
+    try:
+        if chemin.stat().st_size > 16 * 1024 * 1024:
+            return "Modèle CAO STEP\nFichier volumineux · aperçu limité"
+        contenu = chemin.read_text(encoding="latin-1", errors="replace")
+    except OSError:
+        return "Modèle CAO STEP\nFichier illisible"
+    schema = re.search(r"FILE_SCHEMA\s*\(\s*\(\s*'([^']+)", contenu, re.IGNORECASE)
+    nom = re.search(r"FILE_NAME\s*\(\s*'((?:''|[^'])*)'", contenu, re.IGNORECASE)
+    entites = re.findall(r"=\s*([A-Z][A-Z0-9_]*)\s*\(", contenu)
+    comptes = {}
+    for entite in entites:
+        comptes[entite] = comptes.get(entite, 0) + 1
+    nom_fichier = nom.group(1).replace("''", "'") if nom else chemin.name
+    lignes = [
+        "Modèle CAO STEP",
+        f"Schéma : {schema.group(1) if schema else 'non indiqué'}",
+        f"Nom : {nom_fichier}",
+        f"Entités géométriques : {len(entites)}",
+        "Aperçu géométrique non disponible dans ce format.",
+    ]
+    principales = [
+        f"{label} : {comptes[label]}"
+        for label in ("MANIFOLD_SOLID_BREP", "ADVANCED_FACE", "CLOSED_SHELL")
+        if comptes.get(label)
+    ]
+    if principales:
+        lignes.insert(4, " · ".join(principales))
+    return "\n".join(lignes)
+
+
+def creer_apercu_gcode(chemin):
+    chemin = Path(chemin)
+    segments = []
+    x = y = 0.0
+    z = 0.0
+    absolu = True
+    mouvements = 0
+    couches = set()
+    lignes_lues = 0
+    try:
+        fichier = chemin.open("r", encoding="utf-8", errors="replace")
+    except OSError:
+        return "Parcours G-code\nFichier illisible", None
+    with fichier:
+        for ligne in fichier:
+            lignes_lues += 1
+            if lignes_lues > 200_000:
+                break
+            ligne = ligne.split(";", 1)[0].split("(", 1)[0].strip().upper()
+            if not ligne:
+                continue
+            if re.search(r"\bG90\b", ligne):
+                absolu = True
+            elif re.search(r"\bG91\b", ligne):
+                absolu = False
+            commande = re.match(r"^G0?([01])(?:\s|$)", ligne)
+            if not commande:
+                continue
+            valeurs = {}
+            for axe, valeur in re.findall(r"\b([XYZEF])\s*(-?\d+(?:\.\d+)?)", ligne):
+                valeur = float(valeur)
+                if math.isfinite(valeur) and abs(valeur) <= 1_000_000:
+                    valeurs[axe] = valeur
+            if "Z" in valeurs:
+                z = valeurs["Z"] if absolu else z + valeurs["Z"]
+                couches.add(z)
+            nouveau_x = valeurs.get("X", x) if absolu else x + valeurs.get("X", 0.0)
+            nouveau_y = valeurs.get("Y", y) if absolu else y + valeurs.get("Y", 0.0)
+            if "X" in valeurs or "Y" in valeurs:
+                segments.append((x, y, nouveau_x, nouveau_y, commande.group(1) == "1"))
+                mouvements += 1
+                x, y = nouveau_x, nouveau_y
+    image_data = None
+    if segments and Image and ImageDraw:
+        image = Image.new("RGB", (460, 460), "#fffdf9")
+        dessin = ImageDraw.Draw(image)
+        minimum_x = min(min(segment[0], segment[2]) for segment in segments)
+        maximum_x = max(max(segment[0], segment[2]) for segment in segments)
+        minimum_y = min(min(segment[1], segment[3]) for segment in segments)
+        maximum_y = max(max(segment[1], segment[3]) for segment in segments)
+        largeur = max(maximum_x - minimum_x, 1e-9)
+        hauteur = max(maximum_y - minimum_y, 1e-9)
+        echelle = min(390 / largeur, 390 / hauteur)
+        decalage_x = (460 - largeur * echelle) / 2
+        decalage_y = (460 - hauteur * echelle) / 2
+
+        def projeter(px, py):
+            return (
+                round(decalage_x + (px - minimum_x) * echelle),
+                round(460 - decalage_y - (py - minimum_y) * echelle),
+            )
+
+        for debut_x, debut_y, fin_x, fin_y, extrusion in segments:
+            dessin.line(
+                (projeter(debut_x, debut_y), projeter(fin_x, fin_y)),
+                fill="#d8792b" if extrusion else "#d7d0c8",
+                width=3 if extrusion else 1,
+            )
+        sortie = BytesIO()
+        image.resize((230, 230), Image.Resampling.LANCZOS).save(sortie, format="PNG")
+        image_data = sortie.getvalue()
+    texte = (
+        f"Parcours G-code · {chemin.name}\n"
+        f"Déplacements G0/G1 XY : {mouvements}\n"
+        f"Coordonnées Z distinctes : {len(couches)}\n"
+        f"Lignes analysées : {min(lignes_lues, 200_000)}"
+    )
+    if lignes_lues > 200_000:
+        texte += "\nAperçu limité aux 200 000 premières lignes."
+    return texte, image_data
+
+
+def creer_apercu_midi(chemin):
+    chemin = Path(chemin)
+    try:
+        if chemin.stat().st_size > 16 * 1024 * 1024:
+            return "Partition MIDI\nFichier volumineux · aperçu limité", None
+        donnees = chemin.read_bytes()
+    except OSError:
+        return "Partition MIDI\nFichier illisible", None
+    if len(donnees) < 14 or donnees[:4] != b"MThd":
+        return "Fichier MIDI invalide ou non reconnu", None
+    longueur_entete = struct.unpack_from(">I", donnees, 4)[0]
+    if longueur_entete < 6 or 8 + longueur_entete > len(donnees):
+        return "En-tête MIDI invalide", None
+    format_midi, nombre_pistes, division = struct.unpack_from(">HHH", donnees, 8)
+    if division & 0x8000:
+        fps = struct.unpack("b", bytes([(division >> 8) & 0xFF]))[0]
+        ticks = f"SMPTE ({fps} fps)"
+    else:
+        ticks = f"{division} ticks/noire"
+    curseur = 8 + longueur_entete
+    notes = []
+    derniere_tique = 0
+    pistes_lues = 0
+
+    def lire_varlen(contenu, position):
+        valeur = 0
+        for _ in range(4):
+            if position >= len(contenu):
+                raise ValueError("Événement MIDI tronqué")
+            octet = contenu[position]
+            position += 1
+            valeur = (valeur << 7) | (octet & 0x7F)
+            if not octet & 0x80:
+                return valeur, position
+        raise ValueError("Valeur MIDI invalide")
+
+    try:
+        for _ in range(min(nombre_pistes, 64)):
+            if donnees[curseur:curseur + 4] != b"MTrk":
+                break
+            longueur = struct.unpack_from(">I", donnees, curseur + 4)[0]
+            debut = curseur + 8
+            fin = debut + longueur
+            if fin > len(donnees):
+                break
+            contenu = donnees[debut:fin]
+            position = 0
+            tique = 0
+            statut_courant = None
+            notes_ouvertes = {}
+            evenements = 0
+            while position < len(contenu) and evenements < 100_000:
+                delta, position = lire_varlen(contenu, position)
+                tique += delta
+                if position >= len(contenu):
+                    break
+                octet = contenu[position]
+                if octet & 0x80:
+                    position += 1
+                    statut = octet
+                elif statut_courant is not None:
+                    statut = statut_courant
+                else:
+                    break
+                evenements += 1
+                if statut == 0xFF:
+                    if position >= len(contenu):
+                        break
+                    position += 1
+                    taille, position = lire_varlen(contenu, position)
+                    position = min(position + taille, len(contenu))
+                    statut_courant = None
+                    continue
+                if statut in (0xF0, 0xF7):
+                    taille, position = lire_varlen(contenu, position)
+                    position = min(position + taille, len(contenu))
+                    statut_courant = None
+                    continue
+                if statut < 0xF0:
+                    statut_courant = statut
+                type_message = statut & 0xF0
+                taille_donnees = 1 if type_message in (0xC0, 0xD0) else 2
+                if position + taille_donnees > len(contenu):
+                    break
+                note = contenu[position]
+                velocite = contenu[position + 1] if taille_donnees == 2 else 0
+                position += taille_donnees
+                canal = statut & 0x0F
+                cle = (canal, note)
+                if type_message == 0x90 and velocite:
+                    notes_ouvertes.setdefault(cle, []).append(tique)
+                elif type_message == 0x80 or (type_message == 0x90 and not velocite):
+                    ouvertes = notes_ouvertes.get(cle)
+                    if ouvertes:
+                        notes.append((ouvertes.pop(), max(tique, 1), note))
+                if len(notes) >= 5000:
+                    break
+            derniere_tique = max(derniere_tique, tique)
+            pistes_lues += 1
+            curseur = fin
+    except (ValueError, struct.error):
+        return "Partition MIDI\nDonnées d’événements illisibles", None
+
+    image_data = None
+    if notes and Image and ImageDraw:
+        largeur, hauteur = 460, 260
+        image = Image.new("RGB", (largeur, hauteur), "#fffdf9")
+        dessin = ImageDraw.Draw(image)
+        plus_basse = min(note[2] for note in notes)
+        plus_haute = max(note[2] for note in notes)
+        plage = max(plus_haute - plus_basse + 1, 1)
+        fin_temps = max(derniere_tique, max(note[1] for note in notes), 1)
+        for numero in range(plage + 1):
+            y = hauteur - 12 - round(numero * (hauteur - 24) / plage)
+            dessin.line((12, y, largeur - 12, y), fill="#eee7df", width=1)
+        for debut, fin, hauteur_note in notes:
+            x1 = 12 + round(debut * (largeur - 24) / fin_temps)
+            x2 = max(x1 + 2, 12 + round(fin * (largeur - 24) / fin_temps))
+            y1 = hauteur - 12 - round((hauteur_note - plus_basse + 1) * (hauteur - 24) / plage)
+            y2 = y1 + max(3, (hauteur - 24) // plage)
+            dessin.rectangle((x1, y1, min(x2, largeur - 12), y2), fill="#dd7a2c")
+        sortie = BytesIO()
+        image.save(sortie, format="PNG")
+        image_data = sortie.getvalue()
+    texte = (
+        f"Partition MIDI · format {format_midi}\n"
+        f"Pistes analysées : {pistes_lues}/{nombre_pistes}\n"
+        f"Notes : {len(notes)} · {ticks}"
+    )
+    return texte, image_data
+
+
+def apercu_aup3(chemin):
+    nom = Path(chemin).name
+    try:
+        uri = f"{Path(chemin).resolve().as_uri()}?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=2) as base:
+            base.execute("PRAGMA query_only=ON")
+            tables = [
+                ligne[0] for ligne in base.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name LIMIT 30"
+                )
+            ]
+    except (OSError, sqlite3.Error):
+        return f"Projet Audacity AUP3 · {nom}\nBase de projet illisible"
+    contenu = "\n".join(tables[:12]) if tables else "Aucune table détectée"
+    return (
+        f"Projet Audacity AUP3 · {nom}\n"
+        f"Base SQLite valide · {len(tables)} table(s)\n\n{contenu}"
+    )
+
+
 def creer_apercu_stl(chemin):
     if not Image or not ImageDraw:
         return None
@@ -717,6 +1066,8 @@ def main():
     messages_interface = queue.Queue()
     generation_apercu = 0
     generation_affichage = 0
+    page_affichage = 0
+    fichiers_par_page = 100
 
     def traiter_messages_interface():
         fenetre.after(100, traiter_messages_interface)
@@ -1030,6 +1381,26 @@ def main():
     canvas.grid(row=0, column=0, sticky="nsew")
     barre.grid(row=0, column=1, sticky="ns")
 
+    pagination = ttk.Frame(liste_conteneur)
+    pagination.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+    pagination.columnconfigure(1, weight=1)
+    bouton_page_precedente = ttk.Button(
+        pagination,
+        text="‹ Précédent",
+        command=lambda: afficher_fichiers(page_affichage - 1),
+    )
+    bouton_page_precedente.grid(row=0, column=0, sticky="w")
+    etiquette_page = ttk.Label(pagination, text="", anchor="center")
+    etiquette_page.grid(row=0, column=1, sticky="ew", padx=8)
+    bouton_page_suivante = ttk.Button(
+        pagination,
+        text="Suivant ›",
+        command=lambda: afficher_fichiers(page_affichage + 1),
+    )
+    bouton_page_suivante.grid(row=0, column=2, sticky="e")
+    boutons_fichiers.extend((bouton_page_precedente, bouton_page_suivante))
+    pagination.grid_remove()
+
     def defilement_pour(widget):
         while widget is not None:
             if widget == filtres_conteneur:
@@ -1113,7 +1484,28 @@ def main():
             police = ("Segoe UI", 9)
             justification = "left"
 
-            if ext in IMAGE_EXTS:
+            if ext == "cr3":
+                texte, image_data = creer_apercu_cr3(chemin_path)
+
+            elif ext in {"pages", "apk"}:
+                texte, image_data = creer_apercu_paquet(chemin_path, ext)
+                police = ("DejaVu Sans Mono", 8)
+
+            elif ext == "step":
+                texte = apercu_step(chemin_path)
+                police = ("DejaVu Sans Mono", 8)
+
+            elif ext in {"mid", "midi"}:
+                texte, image_data = creer_apercu_midi(chemin_path)
+
+            elif ext == "gcode":
+                texte, image_data = creer_apercu_gcode(chemin_path)
+
+            elif ext == "aup3":
+                texte = apercu_aup3(chemin_path)
+                police = ("DejaVu Sans Mono", 8)
+
+            elif ext in IMAGE_EXTS:
                 if Image:
                     try:
                         with Image.open(chemin_path) as image:
@@ -1254,7 +1646,9 @@ def main():
         details.configure(text=texte)
 
         ext = chemin_path.suffix.lower().lstrip(".")
-        if ext in IMAGE_EXTS | VIDEO_EXTS | AUDIO_EXTS | ARCHIVE_EXTS | {"pdf", "stl"}:
+        if ext in IMAGE_EXTS | VIDEO_EXTS | AUDIO_EXTS | ARCHIVE_EXTS | {
+            "pdf", "stl", "step", "pages", "gcode", "aup3",
+        }:
             apercu.configure(text="Chargement de l’aperçu…")
             charger_apercu_lourd(chemin_path, ext, generation)
             return
@@ -1304,8 +1698,7 @@ def main():
         return None
 
     def creer_ligne_fichier(chemin):
-        variable = tk.BooleanVar(value=True)
-        cases[chemin] = variable
+        variable = cases[chemin]
         ligne = tk.Frame(liste, bg="#FFFDF9", highlightthickness=1, highlightbackground=LINE)
         ligne.pack(fill="x", padx=4, pady=3, ipady=4)
 
@@ -1364,15 +1757,25 @@ def main():
         for widget in (ligne, etiquette, vignette):
             widget.bind("<Button-1>", selectionner)
 
-    def afficher_fichiers():
-        nonlocal generation_affichage
+    def afficher_fichiers(page=0):
+        nonlocal generation_affichage, page_affichage
         generation_affichage += 1
         generation = generation_affichage
+        nombre_pages = max(1, (len(fichiers) + fichiers_par_page - 1) // fichiers_par_page)
+        page_affichage = min(max(page, 0), nombre_pages - 1)
+        debut_page = page_affichage * fichiers_par_page
+        fichiers_page = fichiers[debut_page:debut_page + fichiers_par_page]
+
         for widget in liste.winfo_children():
             widget.destroy()
         for widget in filtres.winfo_children():
             widget.destroy()
-        cases.clear()
+        for chemin in tuple(cases):
+            if chemin not in fichiers_connus:
+                del cases[chemin]
+        for chemin in fichiers:
+            if chemin not in cases:
+                cases[chemin] = tk.BooleanVar(value=True)
         cases_extensions.clear()
         variables_extensions.clear()
         apercus.clear()
@@ -1392,7 +1795,8 @@ def main():
                 extension_frame.columnconfigure(colonne, weight=1, uniform="extension-filter")
 
         for index, ext in enumerate(extensions):
-            variable = tk.BooleanVar(value=True)
+            fichiers_extension = [chemin for chemin in fichiers if extension(chemin) == ext]
+            variable = tk.BooleanVar(value=all(cases[chemin].get() for chemin in fichiers_extension))
 
             def changer_extension(ext=ext, variable=variable):
                 for chemin, case in cases.items():
@@ -1417,31 +1821,51 @@ def main():
                 padx=4,
                 pady=4,
             )
+        if nombre_pages > 1:
+            pagination.grid()
+            etiquette_page.configure(
+                text=f"{debut_page + 1}–{debut_page + len(fichiers_page)} / {len(fichiers)} fichiers"
+            )
+        else:
+            pagination.grid_remove()
+            etiquette_page.configure(text="")
         compteur.configure(text=f"{len(fichiers)} fichier(s)")
-        affichage_en_cours.set(bool(fichiers))
+        affichage_en_cours.set(bool(fichiers_page))
         for bouton in boutons_fichiers:
             bouton.configure(state="disabled" if fichiers else "normal")
         for case_extension in cases_extensions:
             case_extension.configure(state="disabled" if fichiers else "normal")
         bouton_convertir.configure(state="disabled" if fichiers else "normal")
+        bouton_page_precedente.configure(
+            state="disabled" if page_affichage == 0 else "normal"
+        )
+        bouton_page_suivante.configure(
+            state="disabled" if page_affichage >= nombre_pages - 1 else "normal"
+        )
 
         def afficher_lot(debut=0):
             if generation != generation_affichage:
                 return
-            fin = min(debut + 40, len(fichiers))
-            for chemin in fichiers[debut:fin]:
+            fin = min(debut + 40, len(fichiers_page))
+            for chemin in fichiers_page[debut:fin]:
                 creer_ligne_fichier(chemin)
-            if fin < len(fichiers):
+            if fin < len(fichiers_page):
                 fenetre.after(1, lambda suite=fin: afficher_lot(suite))
             else:
                 affichage_en_cours.set(False)
                 for bouton in boutons_fichiers:
                     bouton.configure(state="normal")
+                bouton_page_precedente.configure(
+                    state="disabled" if page_affichage == 0 else "normal"
+                )
+                bouton_page_suivante.configure(
+                    state="disabled" if page_affichage >= nombre_pages - 1 else "normal"
+                )
                 for case_extension in cases_extensions:
                     case_extension.configure(state="normal")
                 bouton_convertir.configure(state="normal")
 
-        if fichiers:
+        if fichiers_page:
             fenetre.after_idle(afficher_lot)
 
     def ajouter_chemins(texte):
