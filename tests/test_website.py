@@ -82,7 +82,7 @@ class WebsiteTests(unittest.TestCase):
         )
 
         self.assertEqual(application["name"], "Mandarine")
-        self.assertEqual(application["softwareVersion"], "1.0.5")
+        self.assertEqual(application["softwareVersion"], "1.0.6")
         self.assertEqual(application["offers"]["priceCurrency"], "EUR")
         self.assertEqual(application["offers"]["price"], "0")
 
@@ -93,6 +93,52 @@ class WebsiteTests(unittest.TestCase):
             self.source,
         )
         self.assertIn("Tous les moteurs de conversion sont inclus", self.source)
+        self.assertIn("Alternative : ouvrir les releases", self.source)
+        self.assertIn("Extraire tout…", self.source)
+
+    def test_format_gallery_has_specific_preview_cards(self):
+        self.assertGreaterEqual(self.source.count('class="preview-card '), 8)
+        for extension in ("CR3", "PRORES", "PAGES", "STEP", "MIDI", "APK", "GCODE", "AUP3"):
+            self.assertIn(f'data-format="{extension}"', self.source)
+
+    def test_browser_converter_is_explicitly_local(self):
+        self.assertIn('id="convertisseur"', self.source)
+        self.assertIn('id="converter-file"', self.source)
+        self.assertIn('id="converter-submit"', self.source)
+        self.assertIn("aucun fichier n’est téléversé", self.source.lower())
+        for output in ('value="image/svg+xml"', 'value="image/x-icon"'):
+            self.assertIn(output, self.source)
+        script = Path(__file__).resolve().parents[1].joinpath("docs", "script.js").read_text(encoding="utf-8")
+        self.assertIn("createImageBitmap", script)
+        self.assertIn("createIcoBlob", script)
+        self.assertIn("createSvgBlob", script)
+
+    def test_showcase_uses_real_application_capture_assets(self):
+        assets = Path(__file__).resolve().parents[1] / "docs" / "assets"
+        for screenshot in (
+            "mandarine-multiformat-screen.webp",
+            "mandarine-pdf-preview-screen.webp",
+            "mandarine-video-preview-screen.webp",
+            "mandarine-data-preview-screen.webp",
+        ):
+            with self.subTest(screenshot=screenshot):
+                self.assertIn(screenshot, self.source)
+                self.assertTrue((assets / screenshot).is_file())
+
+    def test_page_adds_audio_archive_and_code_previews(self):
+        for extension in (".WAV", ".ZIP", ".PY"):
+            self.assertIn(f'<span class="preview-extension">{extension}</span>', self.source)
+        self.assertIn("PCM s16le", self.source)
+        self.assertIn("3 fichiers dans cette archive", self.source)
+        self.assertIn('class="code-preview"', self.source)
+
+    def test_page_scrollbar_uses_a_rounded_orange_thumb(self):
+        stylesheet = Path(__file__).resolve().parents[1] / "docs" / "styles.css"
+        css = stylesheet.read_text(encoding="utf-8")
+
+        self.assertIn("scrollbar-color: var(--orange)", css)
+        self.assertIn("html::-webkit-scrollbar-thumb", css)
+        self.assertIn("border-radius: 999px", css)
 
 
 if __name__ == "__main__":

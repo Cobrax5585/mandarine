@@ -1,4 +1,4 @@
-Mandarine portable - version 1.0.5
+Mandarine portable - version 1.0.6
 
 Extrayez l'archive dans un dossier accessible en ecriture, puis lancez
 Mandarine.exe. Aucun installateur, Python ou autre logiciel n'est requis.
