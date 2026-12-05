@@ -27,6 +27,7 @@ from main import (
     calculer_progressions_octets,
     charger_dossier_sortie,
     creer_apercu_stl,
+    convertir_image_rgb565,
     dossier_preferences,
     formats_convertibles,
     noms_membres_archive,
@@ -41,6 +42,26 @@ class ConversionRulesTests(unittest.TestCase):
 
     def test_supported_image_targets_include_svg(self):
         self.assertIn("svg", formats_convertibles("png"))
+
+    def test_images_can_be_converted_to_rgb565_bin_and_raw(self):
+        formats = formats_convertibles("png")
+        self.assertIn("bin", formats)
+        self.assertIn("raw", formats)
+        self.assertNotIn("png", formats_convertibles("bin"))
+
+    def test_rgb565_conversion_resizes_to_80_by_160_and_writes_big_endian(self):
+        with tempfile.TemporaryDirectory() as temporaire:
+            source = Path(temporaire) / "source.png"
+            for extension in ("bin", "raw"):
+                target = Path(temporaire) / f"resultat.{extension}"
+                Image.new("RGB", (4, 3), (255, 0, 0)).save(source)
+
+                convertir_image_rgb565(source, target)
+
+                donnees = target.read_bytes()
+                self.assertEqual(len(donnees), 80 * 160 * 2)
+                self.assertEqual(donnees[:2], b"\xf8\x00")
+                self.assertEqual(donnees[-2:], b"\xf8\x00")
 
     def test_specialized_formats_are_recognized_without_false_output_promises(self):
         recognized = {extension for extensions in FORMATS.values() for extension in extensions}

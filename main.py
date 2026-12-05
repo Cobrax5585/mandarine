@@ -98,6 +98,7 @@ FORMATS = {
 }
 
 IMAGE_EXTS = set(FORMATS["Images"])
+RAW_IMAGE_EXTS = {"bin", "raw"}
 VIDEO_EXTS = set(FORMATS["Vidéos"])
 AUDIO_EXTS = set(FORMATS["Audio"])
 DOCUMENT_EXTS = set(FORMATS["Documents"])
@@ -187,7 +188,7 @@ def formats_convertibles(extension_source):
     extension_source = extension_source.lower().lstrip(".")
     formats = set(ARCHIVE_CREATE_EXTS | ENCODING_CONVERT_EXTS)
     if extension_source in IMAGE_EXTS | VECTOR_EXTS:
-        formats.update(IMAGE_EXTS | VECTOR_EXTS)
+        formats.update(IMAGE_EXTS | VECTOR_EXTS | RAW_IMAGE_EXTS)
     if extension_source in VIDEO_EXTS | AUDIO_EXTS:
         formats.update(VIDEO_EXTS | AUDIO_EXTS)
     if extension_source in OFFICE_INPUT_EXTS:
@@ -404,6 +405,22 @@ def creer_svg_depuis_image(source, cible):
         "</svg>"
     )
     Path(cible).write_text(svg, encoding="utf-8")
+
+
+def convertir_image_rgb565(source, cible):
+    if not Image:
+        raise RuntimeError("Pillow est nécessaire pour convertir une image en BIN/RAW.")
+
+    with Image.open(source) as original:
+        image = original.convert("RGB").resize((80, 160), Image.Resampling.LANCZOS)
+        pixels = image.tobytes()
+
+    rgb565 = bytearray(80 * 160 * 2)
+    for index in range(0, len(pixels), 3):
+        red, green, blue = pixels[index:index + 3]
+        valeur = ((red & 0xF8) << 8) | ((green & 0xFC) << 3) | (blue >> 3)
+        struct.pack_into(">H", rgb565, index // 3 * 2, valeur)
+    Path(cible).write_bytes(rgb565)
 
 
 def noms_membres_archive(lignes):
@@ -2262,6 +2279,10 @@ def main():
         return subprocess.CompletedProcess(commande, processus.returncode, stdout, stderr)
 
     def convertir_pil(source, cible, fmt):
+        if fmt in RAW_IMAGE_EXTS:
+            convertir_image_rgb565(source, cible)
+            return
+
         if fmt == "svg":
             try:
                 creer_svg_depuis_image(source, cible)
@@ -2503,9 +2524,11 @@ def main():
                 )
 
                 try:
-                    if fmt in IMAGE_EXTS:
+                    if fmt in IMAGE_EXTS | RAW_IMAGE_EXTS:
                         if fmt == "svg" and not Image:
                             raise RuntimeError("Pillow est nécessaire pour créer un SVG avec image intégrée.")
+                        if fmt in RAW_IMAGE_EXTS and not Image:
+                            raise RuntimeError("Pillow est nécessaire pour convertir une image en BIN/RAW.")
                         if Image:
                             convertir_pil(source, cible, fmt)
                         else:

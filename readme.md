@@ -20,7 +20,8 @@ Glissez-déposez vos fichiers, choisissez le format de destination et lancez la 
 
 Mandarine prend notamment en charge :
 
-- **Images et vecteurs** : PNG, JPG, WebP, GIF, SVG, TIFF, AVIF, ICO, PDF et autres formats courants
+- **Images et vecteurs** : PNG, JPG, WebP, GIF, SVG, TIFF, AVIF, ICO et autres formats courants
+- **Afficheurs embarqués** : BIN/RAW RGB565 big-endian (80×160)
 - **Audio et vidéo** : MP3, WAV, FLAC, AAC, MP4, MKV, AVI, MOV, WebM
 - **Documents** : PDF, DOCX, ODT, XLSX, ODS, PPTX, ODP, TXT, HTML
 - **Archives** : ZIP, 7Z, TAR, GZ, BZ2, XZ
