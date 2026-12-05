@@ -1388,6 +1388,8 @@ def main():
         if extensions:
             extension_frame = ttk.Frame(filtres)
             extension_frame.grid(row=0, column=0, sticky="ew")
+            for colonne in range(4):
+                extension_frame.columnconfigure(colonne, weight=1, uniform="extension-filter")
 
         for index, ext in enumerate(extensions):
             variable = tk.BooleanVar(value=True)
